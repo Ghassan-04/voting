@@ -32,9 +32,10 @@ services:
       - backend
     restart: unless-stopped
     environment:
-      DB_HOST: db
-      DB_NAME: votes
-      DB_USER: votes_app
+      POSTGRES_HOST: db
+      POSTGRES_DB: votes
+      POSTGRES_USER: votes_app
+      REDIS_HOST: redis
 
     depends_on:
        redis:

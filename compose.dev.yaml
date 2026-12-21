@@ -21,7 +21,7 @@ services:
 
   vote:
     environment:
-      DB_PASSWORD: ${VOTES_APP_PASSWORD:?VOTES_APP_PASSWORD is required}
+      POSTGRES_PASSWORD: ${VOTES_APP_PASSWORD:?VOTES_APP_PASSWORD is required}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     command: gunicorn --bind 0.0.0.0:8080 --workers 2 --access-logfile - "vote_app:create_app()"
     ports:
