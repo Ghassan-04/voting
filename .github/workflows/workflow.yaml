@@ -2,7 +2,7 @@ name: vote-workflow
 on:
   push:
     branches:
-      - dev
+      - main
 jobs:
   lint:
     name: handolint checkout
