@@ -50,9 +50,11 @@ jobs:
           dotnet-version: '10.0'
 
       - name: Restore dependencies
+        if: matrix.language == 'csharp'
         run: dotnet restore worker/src/VoteWorker/VoteWorker.csproj
 
       - name: Build C# project
+        if: matrix.language == 'csharp'
         run: dotnet build worker/src/VoteWorker/VoteWorker.csproj --configuration Release --no-incremental
       - uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
@@ -92,6 +94,7 @@ jobs:
         VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
         VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
         VOTES_TEST_PASSWORD: ${{ secrets.VOTES_TEST_PASSWORD }}
+        REDIS_PASSWORD: ${{ secret.REDIS_PASSWORD }}
     steps:
     - name: checkout the code
       uses: actions/checkout@v6
@@ -352,7 +355,7 @@ jobs:
       - security-approval
 
     if: |
-      always() &&
+      !cancelled() &&
       needs.lint.result == 'success' &&
       needs.codeql.result == 'success' &&
       needs.gitleaks.result == 'success' &&
