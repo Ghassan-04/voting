@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Manage polls{% endblock %}
+{% block content %}
+<h1>Polls</h1>
+{% include "admin/_nav.html" %}
+<p><a class="button" href="{{ url_for('admin.poll_new') }}">New poll</a></p>
+<table>
+  <thead><tr><th>Title</th><th>Status</th><th>Votes</th><th>Actions</th></tr></thead>
+  <tbody>
+  {% for p in polls %}
+    <tr>
+      <td><a href="{{ url_for('polls.show_poll', poll_id=p.id) }}">{{ p.title }}</a></td>
+      <td><span class="badge {{ p.status }}">{{ p.status }}</span></td>
+      <td>{{ p.ballots }}</td>
+      <td class="actions">
+        <a href="{{ url_for('admin.poll_edit', poll_id=p.id) }}">Edit</a>
+        {% if p.status != 'open' %}
+        <form method="post" action="{{ url_for('admin.poll_open', poll_id=p.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link">{{ 'Reopen' if p.status == 'closed' else 'Open' }}</button></form>
+        {% endif %}
+        {% if p.status == 'open' %}
+        <form method="post" action="{{ url_for('admin.poll_close', poll_id=p.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link">Close</button></form>
+        {% endif %}
+        <form method="post" action="{{ url_for('admin.poll_delete', poll_id=p.id) }}" class="inline" data-confirm="Delete this poll and ALL of its votes? This cannot be undone."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="link danger">Delete</button></form>
+      </td>
+    </tr>
+  {% else %}<tr><td colspan="4" class="muted">No polls yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

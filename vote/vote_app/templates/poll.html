@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ poll.title }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('polls.index') }}">&larr; All polls</a></p>
+<h1>{{ poll.title }}</h1>
+{% if poll.description %}<p>{{ poll.description }}</p>{% endif %}
+<p><span class="badge {{ poll.status }}">{{ poll.status }}</span></p>
+
+{% if poll.status == 'open' and not voted %}
+  {% if current_user %}
+  <div class="buttons" id="ballot" data-poll-id="{{ poll.id }}">
+    {% for o in poll.options %}
+      <button type="button" class="option c{{ loop.index0 % 6 }}" data-option-id="{{ o.id }}">{{ o.label }}</button>
+    {% endfor %}
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+  {% else %}
+  <p class="muted"><a href="{{ url_for('auth.login', next=request.path) }}">Log in</a> to vote.</p>
+  {% endif %}
+{% elif voted and poll.status == 'open' %}
+  <p class="flash">Thanks, your vote is counted. You can vote only once per poll.</p>
+{% endif %}
+
+{% if results is not none %}
+  <h2>Results</h2>
+  {% for r in results %}
+  <div class="result-row">
+    <span>{{ r.label }}</span>
+    <meter min="0" max="{{ total or 1 }}" value="{{ r.votes }}"></meter>
+    <span>{{ r.votes }}{% if total %} ({{ '%.1f' % (r.votes * 100 / total) }}%){% endif %}</span>
+  </div>
+  {% endfor %}
+  <p class="muted">{{ total }} {{ 'vote' if total == 1 else 'votes' }} counted so far.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='vote.js') }}"></script>{% endblock %}

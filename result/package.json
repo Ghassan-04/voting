@@ -1,0 +1,26 @@
+{
+  "name": "voting-app-result",
+  "version": "1.0.0",
+  "description": "Result service: shows live vote totals from PostgreSQL via Socket.IO",
+  "main": "src/index.js",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev:watch": "node --watch src/index.js",
+    "test": "node --test tests/*.test.js",
+    "build": "vite build"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "express": "^5.3.0",
+    "pg": "^8.23.1",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4",
+    "vite": "^8.4.0"
+  }
+}

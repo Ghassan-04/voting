@@ -1,0 +1,17 @@
+<table>
+  <thead><tr><th>When (UTC)</th><th>Event</th><th>Who</th><th>Subject</th><th>IP</th><th>Details</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+    <tr>
+      <td>{{ e.occurred_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+      <td><code>{{ e.event_type }}</code></td>
+      <td>{{ e.actor_username or (('#' ~ e.actor_user_id) if e.actor_user_id else '-') }}</td>
+      <td>{% if e.subject_type %}{{ e.subject_type }} {{ e.subject_id }}{% else %}-{% endif %}</td>
+      <td>{{ e.ip or '-' }}</td>
+      <td><code>{{ e.data | tojson }}</code></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="muted">No activity recorded yet. Events appear here once Kafka and the worker are running.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>

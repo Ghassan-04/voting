@@ -1,0 +1,16 @@
+body { font-family: system-ui, sans-serif; background: #f4f6f8; margin: 0; color: #222; }
+main { max-width: 640px; margin: 8vh auto; padding: 0 1rem; }
+h1 { text-align: center; }
+.connection { text-align: center; font-size: .85rem; }
+.connection.online { color: #2e7d32; }
+.connection.offline { color: #d22c2c; }
+.row { margin: 1.5rem 0; }
+.row .head { display: flex; justify-content: space-between; font-weight: 600; margin-bottom: .4rem; }
+.bar { background: #dde3e8; border-radius: 6px; height: 28px; overflow: hidden; }
+.fill { height: 100%; width: 0; transition: width .4s ease; }
+.fill.c0 { background: #1e88e5; } .fill.c1 { background: #d50e0e; } .fill.c2 { background: #43a047; }
+.fill.c3 { background: #fb8c00; } .fill.c4 { background: #8e24aa; } .fill.c5 { background: #00897b; }
+.poll { margin-bottom: 2rem; }
+.poll h2 { margin: 0 0 .2rem; }
+.poll .status { font-size: .75rem; text-transform: uppercase; color: #666; }
+#total { text-align: center; color: #555; }

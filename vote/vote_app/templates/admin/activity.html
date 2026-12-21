@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Activity{% endblock %}
+{% block content %}
+<h1>Application activity</h1>
+{% include "admin/_nav.html" %}
+<form method="get" class="inline-form">
+  <label>Event type
+    <select name="type">
+      <option value="">All</option>
+      {% for t in types %}<option value="{{ t }}" {% if t == event_type %}selected{% endif %}>{{ t }}</option>{% endfor %}
+    </select>
+  </label>
+  <button type="submit">Filter</button>
+</form>
+{% include "admin/_events.html" %}
+<p class="pager">
+  {% if page > 1 %}<a href="{{ url_for('admin.activity', page=page-1, type=event_type) }}">&larr; Newer</a>{% endif %}
+  Page {{ page }}
+  {% if has_next %}<a href="{{ url_for('admin.activity', page=page+1, type=event_type) }}">Older &rarr;</a>{% endif %}
+</p>
+{% endblock %}

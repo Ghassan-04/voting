@@ -1,0 +1,15 @@
+vote:
+  image: ghassan04/voting-app-vote:${IMAGE_TAG}
+  networks:
+    frontend:
+      aliases:
+        - vote-${DEPLOY_SLOT}
+    backend: 
+
+result:
+  image: ghassan04/voting-app-result:${IMAGE_TAG}
+  networks:
+    frontend:
+      aliases:
+        - result-${DEPLOY_SLOT}
+    backend: 

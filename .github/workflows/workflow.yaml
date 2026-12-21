@@ -1,0 +1,421 @@
+name: vote-workflow
+on:
+  push:
+    branches:
+      - dev
+jobs:
+  lint:
+    name: handolint checkout
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout the code
+        uses: actions/checkout@v6
+
+      - name: handolint-result
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: ./result/Dockerfile
+      - name: handolint-worker
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: ./worker/Dockerfile
+      - name: handolint-vote
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: ./vote/Dockerfile
+  codeql:
+    name: CodeQL for SAST Scanning
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        language:
+          - csharp
+          - javascript-typescript
+          - python
+          - actions
+    steps:
+      - name: checkout the code
+        uses: actions/checkout@v6
+      - uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+
+      - uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          category: "/language:${{ matrix.language }}"
+  gitleaks:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Scan repository
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Gitleaks reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-gitleaks
+          path: |
+            results.sarif
+            gitleaks-report.json
+          if-no-files-found: warn
+  smoke:
+    name: cast one vote
+    runs-on: ubuntu-latest
+    steps:
+    - name: checkout the code
+      uses: actions/checkout@v6
+    - name: Build images
+      uses: docker/bake-action@v7
+      with:
+        files: |
+          compose.yaml
+          compose.dev.yaml
+        set: |
+          *.cache-from=type=gha,scope=voting-app-smoke
+          *.cache-to=type=gha,mode=max,scope=voting-app-smoke
+
+   
+    - name: Start database
+      env:
+        POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+        POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+        POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      run: |
+        docker compose -f compose.yaml -f compose.dev.yaml up -d db
+        for i in {1..30}; do
+          if docker compose -f compose.yaml -f compose.dev.yaml exec -T db \
+               pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"; then
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "database did not become ready"
+        exit 1
+
+    - name: Init test user for db
+      env:
+        POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+        POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+        POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+        VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
+        VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
+        VOTES_TEST_PASSWORD: ${{ secrets.VOTES_TEST_PASSWORD }}
+      run: |
+        set -e
+        docker compose -f compose.yaml -f compose.dev.yaml exec -T \
+          -e VOTES_OWNER_PASSWORD -e VOTES_APP_PASSWORD -e VOTES_TEST_PASSWORD \
+          db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f - \
+          < db/bootstrap/001_roles.sql
+
+    - name: Start stack
+      env:
+        POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+        POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+        POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+        VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
+      run: docker compose -f compose.yaml -f compose.dev.yaml up -d --wait
+    
+
+    - name: cast
+      run: |
+        set -e
+        count_votes() {
+          docker compose -f compose.yaml -f compose.dev.yaml exec -T db \
+            psql -U "${{ vars.POSTGRES_USER }}" \
+                  -d "${{ vars.POSTGRES_DB }}" \
+                  -tAc "SELECT COUNT(*) FROM votes WHERE selected_option = 'b';"
+        }
+
+        before=$(count_votes)
+
+        curl -fsS -X POST "http://localhost:8080/vote" \
+          -H "Content-Type: application/json" \
+          -d '{"option":"b"}'
+
+        for i in {1..10}; do
+          after=$(count_votes)
+          if [ "$after" -gt "$before" ]; then
+            echo "done"
+            exit 0
+          fi
+          sleep 1
+        done
+
+        echo "vote was not recorded in time"
+        exit 1
+    - name: dump logs on failure
+      if: failure()
+      run: docker compose -f compose.yaml -f compose.override.yaml logs
+
+ 
+
+
+  trivy-scan:
+    name: Trivy image scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [vote, result, worker, seed]
+
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build ${{ matrix.service }} image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./${{ matrix.service }}
+          file: ./${{ matrix.service }}/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: voting-app-${{ matrix.service }}:scan
+          cache-from: type=gha,scope=voting-app-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=voting-app-${{ matrix.service }}
+
+      - name: Trivy scan ${{ matrix.service }}
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: voting-app-${{ matrix.service }}:scan
+          format: json
+          output: trivy-${{ matrix.service }}.json
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Upload Trivy report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-${{ matrix.service }}
+          path: trivy-${{ matrix.service }}.json
+          if-no-files-found: error
+
+  
+  evaluate-security:
+    name: Evaluate security findings
+    runs-on: ubuntu-latest
+    needs: trivy-scan
+
+    outputs:
+      has_findings: ${{ steps.check.outputs.has_findings }}
+      critical: ${{ steps.check.outputs.critical }}
+      high: ${{ steps.check.outputs.high }}
+
+    steps:
+      - name: Download Trivy reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: trivy-*
+          merge-multiple: true
+
+      - name: Check vulnerabilities
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CRITICAL=0
+          HIGH=0
+
+          shopt -s nullglob
+          REPORTS=(trivy-*.json)
+
+          if [ "${#REPORTS[@]}" -ne 4 ]; then
+            echo "Expected four Trivy reports, found ${#REPORTS[@]}"
+            exit 1
+          fi
+
+          for report in "${REPORTS[@]}"; do
+            C=$(jq '[.Results[]?.Vulnerabilities[]? |
+              select(.Severity == "CRITICAL")] | length' "$report")
+
+            H=$(jq '[.Results[]?.Vulnerabilities[]? |
+              select(.Severity == "HIGH")] | length' "$report")
+
+            CRITICAL=$((CRITICAL + C))
+            HIGH=$((HIGH + H))
+          done
+
+          echo "critical=$CRITICAL" >> "$GITHUB_OUTPUT"
+          echo "high=$HIGH" >> "$GITHUB_OUTPUT"
+
+          echo "CRITICAL findings: $CRITICAL"
+          echo "HIGH findings: $HIGH"
+
+          if [ "$CRITICAL" -gt 0 ] || [ "$HIGH" -gt 0 ]; then
+            echo "has_findings=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_findings=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Send security alert to Teams
+        if: steps.check.outputs.has_findings == 'true'
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          CRITICAL: ${{ steps.check.outputs.critical }}
+          HIGH: ${{ steps.check.outputs.high }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          jq -n \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg sha "$GITHUB_SHA" \
+            --arg critical "$CRITICAL" \
+            --arg high "$HIGH" \
+            --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '{
+              text: (
+                "SECURITY APPROVAL REQUIRED\n\n" +
+                "Repository: " + $repo + "\n" +
+                "Commit: " + $sha + "\n\n" +
+                "CRITICAL vulnerabilities: " + $critical + "\n" +
+                "HIGH vulnerabilities: " + $high + "\n\n" +
+                "Please review the scan results and approve or reject publishing:\n" +
+                $run
+              )
+            }' > teams-message.json
+
+          curl --fail --silent --show-error \
+            --retry 3 \
+            -X POST "$TEAMS_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -d @teams-message.json
+
+
+  security-approval:
+    name: Manual security approval
+    runs-on: ubuntu-latest
+
+    needs: evaluate-security
+
+    if: needs.evaluate-security.outputs.has_findings == 'true'
+
+    environment: security-approval
+
+    steps:
+      - name: Approval granted
+        run: echo "Security reviewer approved publishing."
+
+
+  build-and-publish:
+    name: Publish images to DockerHub
+    runs-on: ubuntu-latest
+
+    needs:
+      - lint
+      - codeql
+      - gitleaks
+      - smoke
+      - trivy-scan
+      - evaluate-security
+      - security-approval
+
+    if: |
+      always() &&
+      needs.lint.result == 'success' &&
+      needs.codeql.result == 'success' &&
+      needs.gitleaks.result == 'success' &&
+      needs.smoke.result == 'success' &&
+      needs.trivy-scan.result == 'success' &&
+      needs.evaluate-security.result == 'success' &&
+      (
+        needs.evaluate-security.outputs.has_findings != 'true' ||
+        needs.security-approval.result == 'success'
+      )
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout the code
+        uses: actions/checkout@v6
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Generate OCI labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ vars.DOCKERHUB_USERNAME }}/voting-app
+
+      - name: Build and push Vote image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./vote
+          file: ./vote/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/voting-app-vote:${{ github.sha }}
+            ${{ vars.DOCKERHUB_USERNAME }}/voting-app-vote:latest
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=voting-app-vote
+          cache-to: type=gha,mode=max,scope=voting-app-vote
+
+      - name: Build and push Result image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./result
+          file: ./result/Dockerfile
+          push: true
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/voting-app-result:${{ github.sha }}
+            ${{ vars.DOCKERHUB_USERNAME }}/voting-app-result:latest
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=voting-app-result
+          cache-to: type=gha,mode=max,scope=voting-app-result
+
+      - name: Build and push Worker image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./worker
+          file: ./worker/Dockerfile
+          push: true
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/voting-app-worker:${{ github.sha }}
+            ${{ vars.DOCKERHUB_USERNAME }}/voting-app-worker:latest
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=voting-app-worker
+          cache-to: type=gha,mode=max,scope=voting-app-worker
+
+      - name: Build and push Seed image
+        uses: docker/build-push-action@v7
+        with:
+          context: ./seed
+          file: ./seed/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/voting-app-seed:${{ github.sha }}
+            ${{ vars.DOCKERHUB_USERNAME }}/voting-app-seed:latest
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=voting-app-seed
+          cache-to: type=gha,mode=max,scope=voting-app-seed

@@ -1,0 +1,9 @@
+-- OPTIONAL, least-privilege setup. Not executed automatically (note the .example suffix).
+-- Replace the placeholders with real role names and passwords from your secret store.
+-- Never commit real passwords.
+--
+-- CREATE ROLE votes_worker LOGIN PASSWORD '<set-from-secret>';
+-- CREATE ROLE votes_result LOGIN PASSWORD '<set-from-secret>';
+-- GRANT INSERT ON votes TO votes_worker;
+-- GRANT USAGE, SELECT ON SEQUENCE votes_id_seq TO votes_worker;
+-- GRANT SELECT ON votes TO votes_result;

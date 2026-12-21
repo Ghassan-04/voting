@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Polls{% endblock %}
+{% block content %}
+<h1>Polls</h1>
+{% if not current_user %}<p class="muted"><a href="{{ url_for('auth.login') }}">Log in</a> or <a href="{{ url_for('auth.signup') }}">sign up</a> to vote.</p>{% endif %}
+{% if not polls %}<p>No polls yet.</p>{% endif %}
+<ul class="cards">
+  {% for p in polls %}
+  <li class="card">
+    <h2><a href="{{ url_for('polls.show_poll', poll_id=p.id) }}">{{ p.title }}</a></h2>
+    {% if p.description %}<p>{{ p.description }}</p>{% endif %}
+    <p class="muted">
+      <span class="badge {{ p.status }}">{{ p.status }}</span>
+      {{ p.ballots }} {{ 'vote' if p.ballots == 1 else 'votes' }}
+      {% if p.voted %}&middot; <strong>you voted</strong>{% endif %}
+    </p>
+  </li>
+  {% endfor %}
+</ul>
+{% endblock %}

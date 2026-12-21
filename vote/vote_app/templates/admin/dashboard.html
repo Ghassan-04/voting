@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Admin dashboard{% endblock %}
+{% block content %}
+<h1>Admin dashboard</h1>
+{% include "admin/_nav.html" %}
+
+<section class="stats">
+  <div class="stat"><strong>{{ stats.users.total }}</strong><span>users ({{ stats.users.active }} active, {{ stats.users.suspended }} suspended)</span></div>
+  <div class="stat"><strong>{{ stats.users.new_7d }}</strong><span>new users, last 7 days</span></div>
+  <div class="stat"><strong>{{ stats.polls.open }}</strong><span>open polls ({{ stats.polls.draft }} draft, {{ stats.polls.closed }} closed)</span></div>
+  <div class="stat"><strong>{{ stats.votes.total }}</strong><span>votes counted ({{ stats.votes.last_24h }} in the last 24 h)</span></div>
+  <div class="stat"><strong>{{ stats.ballots }}</strong><span>ballots submitted</span></div>
+  <div class="stat"><strong>{{ pipeline.failed_logins_1h }}</strong><span>failed logins, last hour</span></div>
+</section>
+
+<h2>Polls</h2>
+{% for p in polls %}
+  <div class="card">
+    <h3><a href="{{ url_for('polls.show_poll', poll_id=p.id) }}">{{ p.title }}</a> <span class="badge {{ p.status }}">{{ p.status }}</span></h3>
+    {% for r in p.results %}
+      <div class="result-row">
+        <span>{{ r.label }}</span>
+        <meter min="0" max="{{ p.total or 1 }}" value="{{ r.votes }}"></meter>
+        <span>{{ r.votes }}{% if p.total %} ({{ '%.1f' % (r.votes * 100 / p.total) }}%){% endif %}</span>
+      </div>
+    {% endfor %}
+  </div>
+{% else %}<p class="muted">No published polls yet.</p>{% endfor %}
+
+{% if stats.daily_votes %}
+<h2>Votes per day (last 7 days)</h2>
+<table><tbody>
+  {% for d in stats.daily_votes %}<tr><td>{{ d.day }}</td><td>{{ d.votes }}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+
+<h2>Recent activity</h2>
+<p class="muted">{{ pipeline.total }} events recorded{% if pipeline.last_recorded %}, latest at {{ pipeline.last_recorded.strftime('%Y-%m-%d %H:%M:%S') }} UTC{% endif %}. <a href="{{ url_for('admin.activity') }}">See all</a></p>
+{% set events = activity %}
+{% include "admin/_events.html" %}
+{% endblock %}

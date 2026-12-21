@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Sign up{% endblock %}
+{% block content %}
+<h1>Create an account</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" action="{{ url_for('auth.signup') }}" class="stack">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Username <input name="username" value="{{ (form or {}).get('username', '') }}" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]+" autofocus></label>
+  <label>E-mail <input type="email" name="email" value="{{ (form or {}).get('email', '') }}" autocomplete="email" required maxlength="254"></label>
+  <label>Password <input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="128"></label>
+  <p class="muted">At least 10 characters. A long passphrase is better than a short complicated password.</p>
+  <button type="submit">Sign up</button>
+</form>
+<p class="muted">Already registered? <a href="{{ url_for('auth.login') }}">Log in</a></p>
+{% endblock %}

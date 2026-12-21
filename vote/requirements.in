@@ -1,0 +1,7 @@
+# Direct runtime dependencies (edit this file, then regenerate requirements.txt)
+Flask>=3.0,<4
+redis>=5.0,<6
+gunicorn>=22,<24
+argon2-cffi>=23.1
+psycopg[binary,pool]>=3.2,<4
+confluent-kafka>=2.5,<3
