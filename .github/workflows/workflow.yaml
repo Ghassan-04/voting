@@ -34,6 +34,9 @@ jobs:
           - javascript-typescript
           - python
           - actions
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: checkout the code
         uses: actions/checkout@v6
