@@ -94,7 +94,7 @@ jobs:
         VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
         VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
         VOTES_TEST_PASSWORD: ${{ secrets.VOTES_TEST_PASSWORD }}
-        REDIS_PASSWORD: ${{ secret.REDIS_PASSWORD }}
+        REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
     steps:
     - name: checkout the code
       uses: actions/checkout@v6
