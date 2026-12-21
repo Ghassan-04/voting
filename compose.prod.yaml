@@ -23,8 +23,43 @@ services:
       - ./certbot/conf:/etc/letsencrypt
       - ./certbot/www:/var/www/certbot
     entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
+
+  step-ca:
+    image: smallstep/step-ca:latest
+    container_name: step-ca
+    hostname: step-ca
+    restart: unless-stopped
+    expose:
+      - "9000"
+    volumes:
+      - step-ca-data:/home/step
+      - ./kafka/certs:/certs
+      - ./secrets/password:/home/step/secrets/password:ro
+    networks:
+      - backend
+  kafka:
+    environment:
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:SSL
+      KAFKA_SSL_KEYSTORE_TYPE: PEM
+      KAFKA_SSL_KEYSTORE_LOCATION: /certs/kafka-keystore.pem
+      KAFKA_SSL_TRUSTSTORE_TYPE: PEM
+      KAFKA_SSL_TRUSTSTORE_LOCATION: /certs/root_ca.crt
+      KAFKA_SSL_CLIENT_AUTH: none
+    volumes:
+      - ./kafka/certs:/certs:ro
+
   worker: 
     image: ghassan04/voting-app-worker:${IMAGE_TAG} 
+    secrets:
+      - votes_app_password
+      - redis_password
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/votes_app_password
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+      KAFKA_SECURITY_PROTOCOL: SSL
+      KAFKA_SSL_CA_LOCATION: /certs/root_ca.crt
+    volumes:
+      - ./kafka/certs/root_ca.crt:/certs/root_ca.crt:ro
   result:
     resources:
       limits:
@@ -33,6 +68,11 @@ services:
       reservations:
         cpus: '0.1'
         memory: 100M
+    secrets:
+      - votes_app_password
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/votes_app_password
+    
   vote:
     resources:
       limits:
@@ -41,7 +81,23 @@ services:
       reservations:
         cpus: '0.1'
         memory: 100M
+    environment:
+      DB_PASSWORD_FILE: /run/secrets/votes_app_password
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+      SECRET_KEY_FILE: /run/secrets/vote_secret_key
+    secrets:
+      - votes_app_password
+      - vote_secret_key
+      - redis_password
   redis:
+    secrets:
+      - redis_password
+    command: ["sh", "-c", 'exec redis-server --requirepass "$$(cat /run/secrets/redis_password)"']
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli -a "$$(cat /run/secrets/redis_password)" --no-auth-warning ping | grep -q PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 5
     resources:
       limits:
         cpus: '0.3'
@@ -57,6 +113,10 @@ services:
       reservations:
         cpus: '0.1'
         memory: 100M
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
   seed:
     resources:
       limits:
@@ -65,3 +125,20 @@ services:
       reservations:
         cpus: '0.1'
         memory: 100M
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password.txt
+
+  votes_owner_password:
+    file: ./secrets/votes_owner_password.txt
+
+  votes_app_password:
+    file: ./secrets/votes_app_password.txt
+
+  redis_password:
+    file: ./secrets/redis_password.txt
+  vote_secret_key:
+    file: ./secrets/vote_secret_key
+
+volumes:
+  step-ca-data:
