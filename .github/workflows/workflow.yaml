@@ -85,7 +85,18 @@ jobs:
             gitleaks-report.json
           if-no-files-found: warn
   smoke:
-    name: cast one vote
+  - name: Run migrations
+    env:
+      VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
+      SECRET_KEY: ${{ secrets.VOTE_SECRET_KEY }}
+      VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
+      REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+      POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+    run: |
+      docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps \
+        -e VOTES_OWNER_PASSWORD -e POSTGRES_HOST=db -e POSTGRES_DB=votes \
+        -v "$PWD/db:/db:ro" vote python /db/migrate.py
+  - name: cast one vote
     runs-on: ubuntu-latest
     env:
         POSTGRES_USER: ${{ vars.POSTGRES_USER }}
@@ -159,7 +170,7 @@ jobs:
           docker compose -f compose.yaml -f compose.dev.yaml exec -T db \
             psql -U "${{ vars.POSTGRES_USER }}" \
                   -d "${{ vars.POSTGRES_DB }}" \
-                  -tAc "SELECT COUNT(*) FROM votes WHERE selected_option = 'b';"
+                  -tAc "SELECT COUNT(*) FROM votes v JOIN poll_options o ON o.id = v.option_id WHERE o.label = 'Dogs';
         }
 
         before=$(count_votes)
