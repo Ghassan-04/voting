@@ -420,7 +420,7 @@ jobs:
           cache-from: type=gha,scope=voting-app-result
           cache-to: type=gha,mode=max,scope=voting-app-result
 
-      - name: Build and push Worker image
+      - name: Build & push Worker image
         uses: docker/build-push-action@v7
         with:
           context: ./worker
