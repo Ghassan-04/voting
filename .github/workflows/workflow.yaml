@@ -192,8 +192,14 @@ jobs:
 
       - name: Run migrations
         env:
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
           VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
+          VOTES_TEST_PASSWORD: ${{ secrets.VOTES_TEST_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          SECRET_KEY: ${{ secrets.VOTE_SECRET_KEY }}
         run: |
           docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps \
             -e VOTES_OWNER_PASSWORD \
