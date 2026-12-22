@@ -85,114 +85,111 @@ jobs:
             gitleaks-report.json
           if-no-files-found: warn
   smoke:
-  - name: cast one vote
+    name: cast one vote
     runs-on: ubuntu-latest
     env:
-        POSTGRES_USER: ${{ vars.POSTGRES_USER }}
-        POSTGRES_DB: ${{ vars.POSTGRES_DB }}
-        POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-        VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
-        VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
-        VOTES_TEST_PASSWORD: ${{ secrets.VOTES_TEST_PASSWORD }}
-        REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
-        SECRET_KEY: ${{ secrets.VOTE_SECRET_KEY }}
-    steps:
-    - name: checkout the code
-      uses: actions/checkout@v6
-    - name: Build images
-      uses: docker/bake-action@v7
-      with:
-        files: |
-          compose.yaml
-          compose.dev.yaml
-        set: |
-          *.cache-from=type=gha,scope=voting-app-smoke
-          *.cache-to=type=gha,mode=max,scope=voting-app-smoke
-  - name: Run migrations
-    env:
-      VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
-      SECRET_KEY: ${{ secrets.VOTE_SECRET_KEY }}
-      VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
-      REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+      POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+      POSTGRES_DB: ${{ vars.POSTGRES_DB }}
       POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-    run: |
-      docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps \
-        -e VOTES_OWNER_PASSWORD -e POSTGRES_HOST=db -e POSTGRES_DB=votes \
-        -v "$PWD/db:/db:ro" vote python /db/migrate.py
+      VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
+      VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
+      VOTES_TEST_PASSWORD: ${{ secrets.VOTES_TEST_PASSWORD }}
+      REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+      SECRET_KEY: ${{ secrets.VOTE_SECRET_KEY }}
+    steps:
+      - name: checkout the code
+        uses: actions/checkout@v6
+      - name: Build images
+        uses: docker/bake-action@v7
+        with:
+          files: |
+            compose.yaml
+            compose.dev.yaml
+          set: |
+            *.cache-from=type=gha,scope=voting-app-smoke
+            *.cache-to=type=gha,mode=max,scope=voting-app-smoke
+      - name: Start database
+        env:
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+        run: |
+          docker compose -f compose.yaml -f compose.dev.yaml up -d db
+          for i in {1..30}; do
+            if docker compose -f compose.yaml -f compose.dev.yaml exec -T db \
+                pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "database did not become ready"
+          exit 1
 
-   
-    - name: Start database
-      env:
-        POSTGRES_USER: ${{ vars.POSTGRES_USER }}
-        POSTGRES_DB: ${{ vars.POSTGRES_DB }}
-        POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-      run: |
-        docker compose -f compose.yaml -f compose.dev.yaml up -d db
-        for i in {1..30}; do
-          if docker compose -f compose.yaml -f compose.dev.yaml exec -T db \
-               pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"; then
-            exit 0
-          fi
-          sleep 2
-        done
-        echo "database did not become ready"
-        exit 1
+      - name: Init test user for db
+        env:
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
+          VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
+          VOTES_TEST_PASSWORD: ${{ secrets.VOTES_TEST_PASSWORD }}
+        run: |
+          set -e
+          docker compose -f compose.yaml -f compose.dev.yaml exec -T \
+            -e VOTES_OWNER_PASSWORD -e VOTES_APP_PASSWORD -e VOTES_TEST_PASSWORD \
+            db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f - \
+            < db/bootstrap/001_roles.sql
 
-    - name: Init test user for db
-      env:
-        POSTGRES_USER: ${{ vars.POSTGRES_USER }}
-        POSTGRES_DB: ${{ vars.POSTGRES_DB }}
-        POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-        VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
-        VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
-        VOTES_TEST_PASSWORD: ${{ secrets.VOTES_TEST_PASSWORD }}
-      run: |
-        set -e
-        docker compose -f compose.yaml -f compose.dev.yaml exec -T \
-          -e VOTES_OWNER_PASSWORD -e VOTES_APP_PASSWORD -e VOTES_TEST_PASSWORD \
-          db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f - \
-          < db/bootstrap/001_roles.sql
+      - name: Start stack
+        env:
+          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
+        run: docker compose -f compose.yaml -f compose.dev.yaml up -d --wait
+      
+      - name: Run migrations
+        env:
+          VOTES_OWNER_PASSWORD: ${{ secrets.VOTES_OWNER_PASSWORD }}
+          SECRET_KEY: ${{ secrets.VOTE_SECRET_KEY }}
+          VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+        run: |
+          docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps \
+            -e VOTES_OWNER_PASSWORD -e POSTGRES_HOST=db -e POSTGRES_DB=votes \
+            -v "$PWD/db:/db:ro" vote python /db/migrate.py
+      - name: cast
+        run: |
+          set -e
+          count_votes() {
+            docker compose -f compose.yaml -f compose.dev.yaml exec -T db \
+              psql -U "${{ vars.POSTGRES_USER }}" \
+                    -d "${{ vars.POSTGRES_DB }}" \
+                    -tAc "SELECT COUNT(*) FROM votes v JOIN poll_options o ON o.id = v.option_id WHERE o.label = 'Dogs';"
+          }
 
-    - name: Start stack
-      env:
-        POSTGRES_USER: ${{ vars.POSTGRES_USER }}
-        POSTGRES_DB: ${{ vars.POSTGRES_DB }}
-        POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
-        REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
-        VOTES_APP_PASSWORD: ${{ secrets.VOTES_APP_PASSWORD }}
-      run: docker compose -f compose.yaml -f compose.dev.yaml up -d --wait
-    
+          before=$(count_votes)
 
-    - name: cast
-      run: |
-        set -e
-        count_votes() {
-          docker compose -f compose.yaml -f compose.dev.yaml exec -T db \
-            psql -U "${{ vars.POSTGRES_USER }}" \
-                  -d "${{ vars.POSTGRES_DB }}" \
-                  -tAc "SELECT COUNT(*) FROM votes v JOIN poll_options o ON o.id = v.option_id WHERE o.label = 'Dogs';
-        }
+          curl -fsS -X POST "http://localhost:8080/vote" \
+            -H "Content-Type: application/json" \
+            -d '{"option":"b"}'
 
-        before=$(count_votes)
+          for i in {1..10}; do
+            after=$(count_votes)
+            if [ "$after" -gt "$before" ]; then
+              echo "done"
+              exit 0
+            fi
+            sleep 1
+          done
 
-        curl -fsS -X POST "http://localhost:8080/vote" \
-          -H "Content-Type: application/json" \
-          -d '{"option":"b"}'
-
-        for i in {1..10}; do
-          after=$(count_votes)
-          if [ "$after" -gt "$before" ]; then
-            echo "done"
-            exit 0
-          fi
-          sleep 1
-        done
-
-        echo "vote was not recorded in time"
-        exit 1
-    - name: dump logs on failure
-      if: failure()
-      run: docker compose -f compose.yaml -f compose.dev.yaml logs
+          echo "vote was not recorded in time"
+          exit 1
+      - name: dump logs on failure
+        if: failure()
+        run: docker compose -f compose.yaml -f compose.dev.yaml logs
 
  
 
@@ -344,7 +341,9 @@ jobs:
 
     needs: evaluate-security
 
-    if: needs.evaluate-security.outputs.has_findings == 'true'
+    if: |
+      needs.evaluate-security.outputs.high != '0' ||
+      needs.evaluate-security.outputs.critical != '0'
 
     environment: security-approval
 
