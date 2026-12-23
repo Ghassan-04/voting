@@ -88,7 +88,7 @@ class Config:
         return cls(
             redis_host=env.get("REDIS_HOST", "localhost"),
             redis_port=_int(env, "REDIS_PORT", 6379),
-            redis_password=env.get("REDIS_PASSWORD") or None,
+            redis_password=_secret(env, "REDIS_PASSWORD"),
             redis_db=_int(env, "REDIS_DB", 0),
             redis_queue_name=env.get("REDIS_QUEUE_NAME", "votes"),
             postgres_host=env.get("POSTGRES_HOST", "localhost"),
