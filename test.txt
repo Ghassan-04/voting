@@ -1,0 +1,78 @@
+#!/bin/bash
+set -Eeu
+APP="/opt/voting-app"
+STATE="/var/lib/voting-app"
+USER="ghassan04"
+VOTE_IMAGE="$USER/voting-app-vote"
+UPSTREAM="$APP/nginx/conf.d/active-upstreams.conf"
+BACKUP="$STATE/active-upstreams.previous"
+HEALTH_URL=https://ghassan-vote.duckdns.org/health
+ENV="/etc/voting-app/docker.env"
+source "$ENV"
+cd "$APP"
+infra() {
+    IMAGE_TAG="${IMAGE_TAG:-$NEW_SHA}" docker compose -f compose.yaml -f compose.prod.yaml "$@"
+}
+app() {
+    DEPLOY_SLOT="$1" IMAGE_TAG="$NEW_SHA" docker compose -p "voting-$1" -f compose.app.yaml "${@:2}"
+}
+rollback(){
+    trap - ERR
+    set +e
+    echo "Deployment failed. Starting rollback..."
+    cp "$BACKUP" "$UPSTREAM"
+    infra exec -T nginx nginx -s reload
+    if [[ -n "$OLD_SHA" ]]; then
+        IMAGE_TAG="$OLD_SHA" infra up -d --no-deps --force-recreate worker
+    fi
+    app "$NEXT_SLOT" down
+    echo "$NEW_SHA" > "$STATE/failed-sha"
+    exit
+}
+OLD_SHA=$(cat "$STATE/deployed-sha" 2>/dev/null || true)
+ACTIVE_SLOT=$(cat "$STATE/active-slot" 2>/dev/null || true)
+FAILED_SHA=$(cat "$STATE/failed-sha" 2>/dev/null || true)
+echo "$DT" | docker login \
+    --username "$DOCKERHUB_USERNAME" \
+    --password-stdin
+docker pull -q "$USER/voting-app-vote:latest" >/dev/null
+NEW_SHA=$(docker image inspect "$USER/voting-app-vote:latest" \
+    --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')
+[[ "$NEW_SHA" == "$OLD_SHA" ]] && { echo "Already deployed"; exit 0; }
+[[ "$NEW_SHA" == "$FAILED_SHA" ]] && { echo "Version previously failed"; exit 0; }
+[[ -f "$UPSTREAM" ]] || { log "Upstream config missing"; exit 1; }
+[[ "$ACTIVE_SLOT" == blue ]] && NEXT_SLOT=green || NEXT_SLOT=blue
+echo "Deploying $NEW_SHA to $NEXT_SLOT"
+for svc in vote result worker; do
+    docker pull -q "$USER/voting-app-$svc:$NEW_SHA"
+done
+cp "$UPSTREAM" "$BACKUP"
+trap rollback ERR
+
+app "$NEXT_SLOT" up -d --wait --wait-timeout 120
+infra up -d --no-deps --force-recreate --wait --wait-timeout 120 worker
+
+cat > "$UPSTREAM.tmp" <<EOF
+upstream vote_backend {
+    server vote-$NEXT_SLOT:8080;
+}
+upstream result_backend {
+    server result-$NEXT_SLOT:8081;
+}
+EOF
+mv "$UPSTREAM.tmp" "$UPSTREAM"
+
+infra exec -T nginx nginx -t
+infra exec -T nginx nginx -s reload
+
+curl --resolve ghassan-vote.duckdns.org:443:127.0.0.1 \
+    -fsS --retry 10 --retry-delay 2 --retry-all-errors --max-time 5 \
+    "$HEALTH_URL" >/dev/null
+
+trap - ERR
+
+echo "$NEW_SHA" > "$STATE/deployed-sha"
+echo "$NEXT_SLOT" > "$STATE/active-slot"
+rm -f "$STATE/failed-sha"
+
+echo "Deployed $NEW_SHA"

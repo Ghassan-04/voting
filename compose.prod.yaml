@@ -1,29 +1,29 @@
 services:
-  nginx:
-    image: nginx:1.31.11-alpine
-    container_name: nginx
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx/conf.d:/etc/nginx/conf.d
-      - ./nginx/html:/usr/share/nginx/html
-      - ./certbot/conf:/etc/letsencrypt
-      - ./certbot/www:/var/www/certbot
-    command: "/bin/sh -c 'while :; do sleep 6h & wait $${!}; nginx -s reload; done & nginx -g \"daemon off;\"'"
-    networks:
-      - web
-      - frontend
+ nginx:
+  image: nginx:1.31.11-alpine
+  container_name: nginx
+  restart: unless-stopped
+  ports:
+    - "80:80"
+    - "443:443"
+  volumes:
+    - ./nginx/conf.d:/etc/nginx/conf.d:ro
+    - ./nginx/html:/usr/share/nginx/html:ro
+    - ./certbot/conf:/etc/letsencrypt:ro
+    - ./certbot/www:/var/www/certbot:ro
+  networks:
+    - web
+    - frontend
 
-  certbot:
-    image: certbot/certbot
-    container_name: certbot
-    volumes:
-      - ./certbot/conf:/etc/letsencrypt
-      - ./certbot/www:/var/www/certbot
-    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
-
+certbot:
+  image: certbot/certbot
+  volumes:
+    - ./certbot/conf:/etc/letsencrypt
+    - ./certbot/www:/var/www/certbot
+  entrypoint: ""
+  command: ["renew", "--webroot", "-w", "/var/www/certbot"]
+  profiles:
+    - tools
   step-ca:
     image: smallstep/step-ca:latest
     container_name: step-ca
@@ -61,32 +61,34 @@ services:
     volumes:
       - ./kafka/certs/root_ca.crt:/certs/root_ca.crt:ro
   result:
-    resources:
-      limits:
-        cpus: '0.3'
-        memory: 150M
-      reservations:
-        cpus: '0.1'
-        memory: 100M
+    deploy:
+      resources:
+        limits:
+          cpus: '0.3'
+          memory: 150M
+        reservations:
+          cpus: '0.1'
+          memory: 100M
     secrets:
-      - votes_app_password
+      - postgres_password
     environment:
-      POSTGRES_PASSWORD_FILE: /run/secrets/votes_app_password
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     
   vote:
-    resources:
-      limits:
-        cpus: '0.3'
-        memory: 150M
-      reservations:
-        cpus: '0.1'
-        memory: 100M
+    deploy:
+      resources:
+        limits:
+          cpus: '0.3'
+          memory: 150M
+        reservations:
+          cpus: '0.1'
+          memory: 100M
     environment:
-      POSTGRES_PASSWORD_FILE: /run/secrets/votes_app_password
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       REDIS_PASSWORD_FILE: /run/secrets/redis_password
       SECRET_KEY_FILE: /run/secrets/vote_secret_key
     secrets:
-      - votes_app_password
+      - postgres_password
       - vote_secret_key
       - redis_password
   redis:
@@ -98,33 +100,36 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    resources:
-      limits:
-        cpus: '0.3'
-        memory: 150M
-      reservations:
-        cpus: '0.1'
-        memory: 100M
+    deploy:
+      resources:
+        limits:
+          cpus: '0.3'
+          memory: 150M
+        reservations:
+          cpus: '0.1'
+          memory: 100M
   db:
-    resources:
-      limits:
-        cpus: '0.3'
-        memory: 150M
-      reservations:
-        cpus: '0.1'
-        memory: 100M
+    deploy:
+      resources:
+        limits:
+          cpus: '0.3'
+          memory: 150M
+        reservations:
+          cpus: '0.1'
+          memory: 100M
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
       - postgres_password
   seed:
-    resources:
-      limits:
-        cpus: '0.3'
-        memory: 250M
-      reservations:
-        cpus: '0.1'
-        memory: 100M
+    deploy:
+      resources:
+        limits:
+          cpus: '0.3'
+          memory: 250M
+        reservations:
+          cpus: '0.1'
+          memory: 100M
 secrets:
   postgres_password:
     file: ./secrets/postgres_password.txt
@@ -139,6 +144,9 @@ secrets:
     file: ./secrets/redis_password.txt
   vote_secret_key:
     file: ./secrets/vote_secret_key
+
+networks:
+  web:
 
 volumes:
   step-ca-data:

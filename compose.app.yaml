@@ -1,15 +1,61 @@
-vote:
-  image: ghassan04/voting-app-vote:${IMAGE_TAG}
-  networks:
-    frontend:
-      aliases:
-        - vote-${DEPLOY_SLOT}
-    backend: 
+services:
+  vote:
+    image: ghassan04/voting-app-vote:${IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: votes
+      POSTGRES_USER: votes_app
+      POSTGRES_PASSWORD_FILE: /run/secrets/votes_app_password
+      REDIS_HOST: redis
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
+      SECRET_KEY_FILE: /run/secrets/vote_secret_key
+    secrets:
+      - votes_app_password
+      - redis_password
+      - vote_secret_key
+    networks:
+      frontend:
+        aliases:
+          - vote-${DEPLOY_SLOT}
+      backend:
+    deploy:
+      resources:
+        limits: { cpus: '0.3', memory: 150M }
+        reservations: { cpus: '0.1', memory: 100M }
 
-result:
-  image: ghassan04/voting-app-result:${IMAGE_TAG}
-  networks:
-    frontend:
-      aliases:
-        - result-${DEPLOY_SLOT}
-    backend: 
+  result:
+    image: ghassan04/voting-app-result:${IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_DB: votes
+      POSTGRES_USER: votes_app
+      POSTGRES_PASSWORD_FILE: /run/secrets/votes_app_password
+    secrets:
+      - votes_app_password
+    networks:
+      frontend:
+        aliases:
+          - result-${DEPLOY_SLOT}
+      backend:
+    deploy:
+      resources:
+        limits: { cpus: '0.3', memory: 150M }
+        reservations: { cpus: '0.1', memory: 100M }
+
+networks:
+  frontend:
+    external: true
+    name: voting-frontend
+  backend:
+    external: true
+    name: voting-backend
+
+secrets:
+  votes_app_password:
+    file: ./secrets/votes_app_password.txt
+  redis_password:
+    file: ./secrets/redis_password.txt
+  vote_secret_key:
+    file: ./secrets/vote_secret_key
