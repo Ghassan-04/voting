@@ -16,3 +16,4 @@ psycopg-pool==3.3.4
 redis==5.3.1
 typing_extensions==4.16.0
 Werkzeug==3.1.9
+h11==0.14.0
