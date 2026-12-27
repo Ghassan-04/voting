@@ -84,13 +84,11 @@ jobs:
             results.sarif
             gitleaks-report.json
           if-no-files-found: warn
-
   trivy-scan:
     name: Trivy image scan
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     strategy:
       fail-fast: false
       matrix:
@@ -200,14 +198,7 @@ jobs:
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
           SECRET_KEY: ${{ secrets.VOTE_SECRET_KEY }}
         run: |
-          docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps \
-            -e VOTES_OWNER_PASSWORD \
-            -e VOTES_APP_PASSWORD \
-            -e POSTGRES_HOST=db \
-            -e POSTGRES_DB=votes \
-            -v "$PWD/db:/db:ro" \
-            vote python /db/migrate.py
-
+          docker compose -f compose.yaml -f compose.dev.yaml run --rm --no-deps -e VOTES_OWNER_PASSWORD -e VOTES_APP_PASSWORD -e POSTGRES_HOST=db -e POSTGRES_DB=votes  -v "$PWD/db:/db:ro" vote python /db/migrate.py
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -235,7 +226,6 @@ jobs:
             e2e/test-results/
           if-no-files-found: ignore
 
-
   evaluate-security:
     name: Evaluate security findings
     runs-on: ubuntu-latest
@@ -251,7 +241,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           pattern: trivy-*
-          merge-multiple: true
+          merge-multiple: true # put them in one directory
 
       - name: Check vulnerabilities
         id: check
@@ -301,7 +291,7 @@ jobs:
           HIGH: ${{ steps.check.outputs.high }}
         shell: bash
         run: |
-          set -euo pipefail
+          set -eu
 
           jq -n \
             --arg repo "$GITHUB_REPOSITORY" \
@@ -310,15 +300,28 @@ jobs:
             --arg high "$HIGH" \
             --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             '{
-              text: (
-                "SECURITY APPROVAL REQUIRED\n\n" +
-                "Repository: " + $repo + "\n" +
-                "Commit: " + $sha + "\n\n" +
-                "CRITICAL vulnerabilities: " + $critical + "\n" +
-                "HIGH vulnerabilities: " + $high + "\n\n" +
-                "Please review the scan results and approve or reject publishing:\n" +
-                $run
-              )
+              type: "message",
+              attachments: [{
+                contentType: "application/vnd.microsoft.card.adaptive",
+                content: {
+                  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                  type: "AdaptiveCard",
+                  version: "1.4",
+                  body: [
+                    {type: "TextBlock", text: "SECURITY APPROVAL REQUIRED",
+                    weight: "Bolder", size: "Medium", wrap: true},
+                    {type: "FactSet", facts: [
+                      {title: "Repository", value: $repo},
+                      {title: "Commit", value: $sha},
+                      {title: "Critical", value: $critical},
+                      {title: "High", value: $high}
+                    ]},
+                    {type: "TextBlock", wrap: true,
+                    text: "Review the scan results, then approve or reject publishing."}
+                  ],
+                  actions: [{type: "Action.OpenUrl", title: "Open workflow run", url: $run}]
+                }
+              }]
             }' > teams-message.json
 
           curl --fail --silent --show-error \
@@ -331,15 +334,10 @@ jobs:
   security-approval:
     name: Manual security approval
     runs-on: ubuntu-latest
-
     needs: evaluate-security
-
     if: |
-      needs.evaluate-security.outputs.high != '0' ||
-      needs.evaluate-security.outputs.critical != '0'
-
+      needs.evaluate-security.outputs.has_findings == 'true'
     environment: security-approval
-
     steps:
       - name: Approval granted
         run: echo "Security reviewer approved publishing."
@@ -359,18 +357,12 @@ jobs:
       - security-approval
 
     if: |
-      !cancelled() &&
       needs.lint.result == 'success' &&
       needs.codeql.result == 'success' &&
       needs.gitleaks.result == 'success' &&
       needs.e2e.result == 'success' &&
       needs.trivy-scan.result == 'success' &&
-      needs.evaluate-security.result == 'success' &&
-      (
-        needs.evaluate-security.outputs.has_findings != 'true' ||
-        needs.security-approval.result == 'success'
-      )
-
+      needs.evaluate-security.result == 'success' 
     permissions:
       contents: read
 
@@ -419,7 +411,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=voting-app-result
           cache-to: type=gha,mode=max,scope=voting-app-result
-
       - name: Build & push Worker image
         uses: docker/build-push-action@v7
         with:
