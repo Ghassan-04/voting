@@ -343,25 +343,27 @@ jobs:
         with:
           name: zap-result-json
           path: zap-reports/result
+
       - name: Check vulnerabilities
         id: check
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
 
           CRITICAL=0
           TRIVY_HIGH=0
           ZAP_HIGH=0
 
-          shopt -s nullglob # ignores unmatched wildcard
+          shopt -s nullglob
           REPORTS=(trivy-*.json)
 
           if [ "${#REPORTS[@]}" -ne 4 ]; then
             echo "Expected four Trivy reports, found ${#REPORTS[@]}"
+            ls -lah
             exit 1
           fi
 
-
+          # Evaluate Trivy findings
           for report in "${REPORTS[@]}"; do
             C=$(jq '[.Results[]?.Vulnerabilities[]? |
               select(.Severity == "CRITICAL")] | length' "$report")
@@ -373,20 +375,27 @@ jobs:
             TRIVY_HIGH=$((TRIVY_HIGH + H))
           done
 
+          # Evaluate both ZAP reports
+          for ZAP_REPORT in \
+            zap-reports/vote/report_json.json \
+            zap-reports/result/report_json.json
+          do
+            if [ ! -s "$ZAP_REPORT" ]; then
+              echo "ZAP JSON report missing or empty: $ZAP_REPORT"
+              find zap-reports -type f -ls
+              exit 1
+            fi
 
-          ZAP_REPORT="zap-reports/report_json.json"
+            # Validate JSON
+            jq empty "$ZAP_REPORT"
 
-          if [ ! -s "$ZAP_REPORT" ]; then
-            echo "ZAP JSON report missing or empty"
-            exit 1
-          fi
+            H=$(jq '
+              [.site[]?.alerts[]? |
+              select((.riskcode | tostring) == "3")] | length
+            ' "$ZAP_REPORT")
 
-
-          ZAP_HIGH=$(jq '
-            [.site[]?.alerts[]? |
-            select((.riskcode | tostring) == "3")] | length
-          ' "$ZAP_REPORT")
-
+            ZAP_HIGH=$((ZAP_HIGH + H))
+          done
 
           HIGH=$((TRIVY_HIGH + ZAP_HIGH))
 
@@ -405,6 +414,7 @@ jobs:
           else
             echo "has_findings=false" >> "$GITHUB_OUTPUT"
           fi
+
       - name: Send security alert to Teams
         if: steps.check.outputs.has_findings == 'true'
         env:
