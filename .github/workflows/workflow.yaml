@@ -286,17 +286,17 @@ jobs:
       - name: ZAP Baseline Scan for vote
         uses: zaproxy/action-baseline@v0.15.0
         with:
-          target: ${{ vars.V_URL }}
+          target: ${{ vars.R_URL }}
           fail_action: false
           allow_issue_writing: false
+          artifact_name: zap-vote-report
       - name: Upload ZAP JSON Report for vote
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          target: ${{ vars.V_URL }}
-          fail_action: false
-          allow_issue_writing: false
-          artifact_name: zap-vote-report
+          name: zap-vote-json
+          path: report_json.json
+          if-no-files-found: warn
 
       - name: ZAP Baseline Scan for result
         uses: zaproxy/action-baseline@v0.15.0
@@ -304,15 +304,16 @@ jobs:
           target: ${{ vars.R_URL }}
           fail_action: false
           allow_issue_writing: false
+          artifact_name: zap-result-report
+
 
       - name: Upload ZAP JSON Report for Result
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          target: ${{ vars.R_URL }}
-          fail_action: false
-          allow_issue_writing: false
-          artifact_name: zap-result-report
+          name: zap-result-json
+          path: report_json.json
+          if-no-files-found: warn
   evaluate-security:
     name: Evaluate security findings
     runs-on: ubuntu-latest
