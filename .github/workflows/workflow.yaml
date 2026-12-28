@@ -132,7 +132,7 @@ jobs:
           if-no-files-found: error
   e2e:
     name: E2E tests
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -225,7 +225,41 @@ jobs:
             e2e/playwright-report/
             e2e/test-results/
           if-no-files-found: ignore
+  dast:
+    name: OWASP ZAP DAST
+    runs-on: self-hosted
+    needs: e2e
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: ZAP Baseline Scan for vote
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: ${{ vars.V_URL }}
+          fail_action: false
+          allow_issue_writing: false
+      - name: Upload ZAP JSON Report for vote
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-vote-json
+          path: report_json.json
+          if-no-files-found: warn
 
+      - name: ZAP Baseline Scan for result
+        uses: zaproxy/action-baseline@v0.15.0
+        with:
+          target: ${{ vars.R_URL }}
+          fail_action: false
+          allow_issue_writing: false
+
+      - name: Upload ZAP JSON Report for Result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-result-json
+          path: report_json.json
+          if-no-files-found: warn
   evaluate-security:
     name: Evaluate security findings
     runs-on: ubuntu-latest
@@ -247,18 +281,20 @@ jobs:
         id: check
         shell: bash
         run: |
-          set -euo pipefail
+          set -eu
 
           CRITICAL=0
-          HIGH=0
+          TRIVY_HIGH=0
+          ZAP_HIGH=0
 
-          shopt -s nullglob
+          shopt -s nullglob # ignores unmatched wildcard
           REPORTS=(trivy-*.json)
 
           if [ "${#REPORTS[@]}" -ne 4 ]; then
             echo "Expected four Trivy reports, found ${#REPORTS[@]}"
             exit 1
           fi
+
 
           for report in "${REPORTS[@]}"; do
             C=$(jq '[.Results[]?.Vulnerabilities[]? |
@@ -268,35 +304,59 @@ jobs:
               select(.Severity == "HIGH")] | length' "$report")
 
             CRITICAL=$((CRITICAL + C))
-            HIGH=$((HIGH + H))
+            TRIVY_HIGH=$((TRIVY_HIGH + H))
           done
+
+
+          ZAP_REPORT="zap-reports/report_json.json"
+
+          if [ ! -s "$ZAP_REPORT" ]; then
+            echo "ZAP JSON report missing or empty"
+            exit 1
+          fi
+
+
+          ZAP_HIGH=$(jq '
+            [.site[]?.alerts[]? |
+            select((.riskcode | tostring) == "3")] | length
+          ' "$ZAP_REPORT")
+
+
+          HIGH=$((TRIVY_HIGH + ZAP_HIGH))
 
           echo "critical=$CRITICAL" >> "$GITHUB_OUTPUT"
           echo "high=$HIGH" >> "$GITHUB_OUTPUT"
+          echo "trivy_high=$TRIVY_HIGH" >> "$GITHUB_OUTPUT"
+          echo "zap_high=$ZAP_HIGH" >> "$GITHUB_OUTPUT"
 
           echo "CRITICAL findings: $CRITICAL"
-          echo "HIGH findings: $HIGH"
+          echo "Trivy HIGH findings: $TRIVY_HIGH"
+          echo "ZAP HIGH findings: $ZAP_HIGH"
+          echo "Total HIGH findings: $HIGH"
 
           if [ "$CRITICAL" -gt 0 ] || [ "$HIGH" -gt 0 ]; then
             echo "has_findings=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_findings=false" >> "$GITHUB_OUTPUT"
           fi
-
       - name: Send security alert to Teams
         if: steps.check.outputs.has_findings == 'true'
         env:
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
           CRITICAL: ${{ steps.check.outputs.critical }}
+          TRIVY_HIGH: ${{ steps.check.outputs.trivy_high }}
+          ZAP_HIGH: ${{ steps.check.outputs.zap_high }}
           HIGH: ${{ steps.check.outputs.high }}
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
 
           jq -n \
             --arg repo "$GITHUB_REPOSITORY" \
             --arg sha "$GITHUB_SHA" \
             --arg critical "$CRITICAL" \
+            --arg trivy_high "$TRIVY_HIGH" \
+            --arg zap_high "$ZAP_HIGH" \
             --arg high "$HIGH" \
             --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             '{
@@ -308,18 +368,43 @@ jobs:
                   type: "AdaptiveCard",
                   version: "1.4",
                   body: [
-                    {type: "TextBlock", text: "SECURITY APPROVAL REQUIRED",
-                    weight: "Bolder", size: "Medium", wrap: true},
-                    {type: "FactSet", facts: [
-                      {title: "Repository", value: $repo},
-                      {title: "Commit", value: $sha},
-                      {title: "Critical", value: $critical},
-                      {title: "High", value: $high}
-                    ]},
-                    {type: "TextBlock", wrap: true,
-                    text: "Review the scan results, then approve or reject publishing."}
+                    {
+                      type: "TextBlock",
+                      text: "SECURITY APPROVAL REQUIRED",
+                      weight: "Bolder",
+                      size: "Medium",
+                      color: "Attention",
+                      wrap: true
+                    },
+                    {
+                      type: "TextBlock",
+                      text: "Security scanning detected vulnerabilities.",
+                      wrap: true
+                    },
+                    {
+                      type: "FactSet",
+                      facts: [
+                        {title: "Repository", value: $repo},
+                        {title: "Commit", value: $sha},
+                        {title: "Trivy CRITICAL", value: $critical},
+                        {title: "Trivy HIGH", value: $trivy_high},
+                        {title: "ZAP HIGH", value: $zap_high},
+                        {title: "Total HIGH", value: $high}
+                      ]
+                    },
+                    {
+                      type: "TextBlock",
+                      text: "Review the Trivy and ZAP scan reports before deciding whether publishing should proceed.",
+                      wrap: true
+                    }
                   ],
-                  actions: [{type: "Action.OpenUrl", title: "Open workflow run", url: $run}]
+                  actions: [
+                    {
+                      type: "Action.OpenUrl",
+                      title: "Review workflow run",
+                      url: $run
+                    }
+                  ]
                 }
               }]
             }' > teams-message.json
