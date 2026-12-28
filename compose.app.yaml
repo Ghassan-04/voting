@@ -10,10 +10,19 @@ services:
       REDIS_HOST: redis
       REDIS_PASSWORD_FILE: /run/secrets/redis_password
       SECRET_KEY_FILE: /run/secrets/vote_secret_key
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_SECURITY_PROTOCOL: SASL_SSL
+      KAFKA_SASL_MECHANISM: SCRAM-SHA-512
+      KAFKA_SASL_USERNAME: vote-service
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_vote_password
+      KAFKA_SSL_CA_LOCATION: /certs/root_ca.crt
     secrets:
       - votes_app_password
       - redis_password
       - vote_secret_key
+      - kafka_vote_password
+    volumes:
+      - ./kafka/certs/root_ca.crt:/certs/root_ca.crt:ro
     networks:
       frontend:
         aliases:
@@ -55,6 +64,8 @@ networks:
 secrets:
   votes_app_password:
     file: ./secrets/votes_app_password.txt
+  kafka_vote_password:
+    file: ./secrets/kafka_vote_password.txt
   redis_password:
     file: ./secrets/redis_password.txt
   vote_secret_key:

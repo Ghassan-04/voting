@@ -1,29 +1,24 @@
 services:
- nginx:
-  image: nginx:1.31.11-alpine
-  container_name: nginx
-  restart: unless-stopped
-  ports:
-    - "80:80"
-    - "443:443"
-  volumes:
-    - ./nginx/conf.d:/etc/nginx/conf.d:ro
-    - ./nginx/html:/usr/share/nginx/html:ro
-    - ./certbot/conf:/etc/letsencrypt:ro
-    - ./certbot/www:/var/www/certbot:ro
-  networks:
-    - web
-    - frontend
+  nginx:
+    image: nginx:1.31.11-alpine
+    container_name: nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    networks:
+      - frontend
 
-certbot:
-  image: certbot/certbot
-  volumes:
-    - ./certbot/conf:/etc/letsencrypt
-    - ./certbot/www:/var/www/certbot
-  entrypoint: ""
-  command: ["renew", "--webroot", "-w", "/var/www/certbot"]
-  profiles:
-    - tools
+  certbot:
+    image: certbot/certbot
+    entrypoint: ""
+    command: ["renew", "--webroot", "-w", "/var/www/certbot"]
+    profiles:
+      - tools
   step-ca:
     image: smallstep/step-ca:latest
     container_name: step-ca
@@ -35,62 +30,68 @@ certbot:
       - step-ca-data:/home/step
       - ./kafka/certs:/certs
       - ./secrets/password:/home/step/secrets/password:ro
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
     networks:
       - backend
   kafka:
     environment:
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:SSL
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://localhost:9093,ADMIN://localhost:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,ADMIN://localhost:9094
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,ADMIN:PLAINTEXT,INTERNAL:SASL_SSL
+      KAFKA_INTER_BROKER_LISTENER_NAME: ADMIN
+      KAFKA_SASL_ENABLED_MECHANISMS: SCRAM-SHA-512
+      KAFKA_LISTENER_NAME_INTERNAL_SCRAM___SHA___512_SASL_JAAS_CONFIG: org.apache.kafka.common.security.scram.ScramLoginModule required;
+      KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+      KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "false"
+      KAFKA_SUPER_USERS: User:ANONYMOUS
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_SSL_KEYSTORE_TYPE: PEM
       KAFKA_SSL_KEYSTORE_LOCATION: /certs/kafka-keystore.pem
-      KAFKA_SSL_TRUSTSTORE_TYPE: PEM
-      KAFKA_SSL_TRUSTSTORE_LOCATION: /certs/root_ca.crt
-      KAFKA_SSL_CLIENT_AUTH: none
     volumes:
       - ./kafka/certs:/certs:ro
+
+
+  kafka-init:
+    image: apache/kafka:4.4.0
+    network_mode: "service:kafka"
+    restart: "no"
+    depends_on:
+      - kafka
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m"
+    entrypoint: ["bash", "/scripts/kafka.sh"]
+    volumes:
+      - ./scripts/kafka.sh:/scripts/kafka-acls.sh:ro
+    secrets:
+      - kafka_worker_password
+      - kafka_vote_password
+
 
   worker: 
     image: ghassan04/voting-app-worker:${IMAGE_TAG} 
     secrets:
       - votes_app_password
       - redis_password
+      - kafka_worker_password
+
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/votes_app_password
       REDIS_PASSWORD_FILE: /run/secrets/redis_password
-      KAFKA_SECURITY_PROTOCOL: SSL
+
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_SECURITY_PROTOCOL: SASL_SSL
+      KAFKA_SASL_MECHANISM: SCRAM-SHA-512
+      KAFKA_SASL_USERNAME: worker-service
+      KAFKA_SASL_PASSWORD_FILE: /run/secrets/kafka_worker_password
       KAFKA_SSL_CA_LOCATION: /certs/root_ca.crt
     volumes:
       - ./kafka/certs/root_ca.crt:/certs/root_ca.crt:ro
-  result:
-    deploy:
-      resources:
-        limits:
-          cpus: '0.3'
-          memory: 150M
-        reservations:
-          cpus: '0.1'
-          memory: 100M
-    secrets:
-      - postgres_password
-    environment:
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    
-  vote:
-    deploy:
-      resources:
-        limits:
-          cpus: '0.3'
-          memory: 150M
-        reservations:
-          cpus: '0.1'
-          memory: 100M
-    environment:
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      REDIS_PASSWORD_FILE: /run/secrets/redis_password
-      SECRET_KEY_FILE: /run/secrets/vote_secret_key
-    secrets:
-      - postgres_password
-      - vote_secret_key
-      - redis_password
+
   redis:
     secrets:
       - redis_password
@@ -131,6 +132,10 @@ certbot:
           cpus: '0.1'
           memory: 100M
 secrets:
+  kafka_worker_password:
+    file: ./secrets/kafka_worker_password.txt
+  kafka_vote_password:
+    file: ./secrets/kafka_vote_password.txt
   postgres_password:
     file: ./secrets/postgres_password.txt
 
@@ -146,7 +151,7 @@ secrets:
     file: ./secrets/vote_secret_key
 
 networks:
-  web:
+  frontend:
 
 volumes:
   step-ca-data:

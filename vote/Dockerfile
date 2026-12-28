@@ -3,9 +3,9 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 COPY . .
-
 FROM python:3.15.3-slim-bookworm
 WORKDIR /app
+
 # hadolint ignore=DL3008
 RUN groupadd -r app && useradd -r -g app app \
     && apt-get update \

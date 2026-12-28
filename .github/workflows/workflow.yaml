@@ -166,13 +166,7 @@ jobs:
           SECRET_KEY: ${{ secrets.VOTE_SECRET_KEY }}
         run: |
           set -e
-          docker compose -f compose.yaml -f compose.dev.yaml exec -T \
-            -e VOTES_OWNER_PASSWORD \
-            -e VOTES_APP_PASSWORD \
-            -e VOTES_TEST_PASSWORD \
-            db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-            -v ON_ERROR_STOP=1 -f - \
-            < db/bootstrap/001_roles.sql
+          docker compose -f compose.yaml -f compose.dev.yaml exec -T -e VOTES_OWNER_PASSWORD -e VOTES_APP_PASSWORD -e VOTES_TEST_PASSWORD db psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -f -  < db/bootstrap/001_roles.sql
 
       - name: Start application stack
         env:
@@ -263,7 +257,9 @@ jobs:
   evaluate-security:
     name: Evaluate security findings
     runs-on: ubuntu-latest
-    needs: trivy-scan
+    needs: 
+      - trivy-scan
+      - dast 
 
     outputs:
       has_findings: ${{ steps.check.outputs.has_findings }}
@@ -276,7 +272,17 @@ jobs:
         with:
           pattern: trivy-*
           merge-multiple: true # put them in one directory
+      - name: Download ZAP vote report
+        uses: actions/download-artifact@v4
+        with:
+          name: zap-vote-json
+          path: zap-reports/vote
 
+      - name: Download ZAP result report
+        uses: actions/download-artifact@v4
+        with:
+          name: zap-result-json
+          path: zap-reports/result
       - name: Check vulnerabilities
         id: check
         shell: bash

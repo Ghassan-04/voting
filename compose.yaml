@@ -77,14 +77,12 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-
   seed:
     build: ./seed
     networks:
       - backend
     profiles:
       - seed
-
   db:
     image: postgres:18.7-bookworm
     container_name:  db

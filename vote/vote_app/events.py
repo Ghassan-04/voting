@@ -82,6 +82,8 @@ class KafkaPublisher:
                 "socket.timeout.ms": 5_000,
                 "compression.type": "lz4",
             }
+            if c.kafka_ssl_ca_location:
+                settings["ssl.ca.location"] = c.kafka_ssl_ca_location   # trust the step-ca root
             if c.kafka_sasl_mechanism:
                 settings.update({
                     "sasl.mechanism": c.kafka_sasl_mechanism,

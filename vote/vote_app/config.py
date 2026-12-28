@@ -75,6 +75,7 @@ class Config:
     kafka_sasl_mechanism: Optional[str] = None
     kafka_sasl_username: Optional[str] = None
     kafka_sasl_password: Optional[str] = None
+    kafka_ssl_ca_location: Optional[str] = None
     kafka_topic_auth: str = "auth.events"
     kafka_topic_votes: str = "vote.events"
     kafka_topic_admin: str = "admin.audit"
@@ -114,6 +115,7 @@ class Config:
             kafka_sasl_mechanism=env.get("KAFKA_SASL_MECHANISM") or None,
             kafka_sasl_username=env.get("KAFKA_SASL_USERNAME") or None,
             kafka_sasl_password=_secret(env, "KAFKA_SASL_PASSWORD"),
+            kafka_ssl_ca_location=env.get("KAFKA_SSL_CA_LOCATION") or None,
             kafka_topic_auth=env.get("KAFKA_TOPIC_AUTH", "auth.events"),
             kafka_topic_votes=env.get("KAFKA_TOPIC_VOTES", "vote.events"),
             kafka_topic_admin=env.get("KAFKA_TOPIC_ADMIN", "admin.audit"),
